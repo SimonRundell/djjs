@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  *   error: string|null,
  *   runCell: (id: string, code: string,
  *             onStream: (name: string, text: string) => void)
- *            => Promise<{result: string|null, images: string[], error: string|null}>,
+ *            => Promise<{images: string[], error: string|null}>,
  *   restart: () => void,
  *   inputRequest: {id: string, prompt: string}|null,
  *   submitInput: (value: string) => void,
@@ -42,7 +42,7 @@ export function useJsEngine() {
   const boot = useCallback(() => {
     if (workerRef.current) workerRef.current.terminate();
     // Fail any in-flight or queued runs from a previous worker.
-    const stopped = { result: null, images: [], error: 'Kernel restarted' };
+    const stopped = { images: [], error: 'Kernel restarted' };
     if (pendingRef.current) pendingRef.current.resolve(stopped);
     queueRef.current.forEach((job) => job.resolve(stopped));
     pendingRef.current = null;
@@ -68,7 +68,7 @@ export function useJsEngine() {
         const job = pendingRef.current;
         pendingRef.current = null;
         setStatus('ready');
-        job?.resolve({ result: msg.result, images: msg.images, error: msg.error });
+        job?.resolve({ images: msg.images, error: msg.error });
         pump();
       }
     };

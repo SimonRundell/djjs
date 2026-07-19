@@ -123,12 +123,11 @@ export default function App() {
           return { ...c, outputs };
         });
       };
-      const { result, images, error: runError } = await runCell(id, source, onStream);
+      const { images, error: runError } = await runCell(id, source, onStream);
       const count = ++execCounterRef.current;
       updateCell(id, (c) => {
         const outputs = [...c.outputs];
         images.forEach((b64) => outputs.push({ kind: 'image', b64 }));
-        if (result !== null) outputs.push({ kind: 'result', text: result });
         if (runError !== null)
           outputs.push({ kind: 'error', text: stripAnsi(runError) });
         return { ...c, outputs, execCount: count };

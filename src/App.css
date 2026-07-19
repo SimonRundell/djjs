@@ -359,10 +359,6 @@ button.danger:hover:not(:disabled) {
   color: var(--error-ink);
 }
 
-.output-result {
-  background: #eef2ff;
-}
-
 .input-prompt {
   display: flex;
   align-items: center;

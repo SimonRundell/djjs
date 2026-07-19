@@ -17,8 +17,8 @@ same UI against a Python (Pyodide) kernel instead.
 - Run a single cell (button or Shift+Enter) or Run All
 - Top-level `var`/`let`/`const`/`function`/`class` declarations persist
   across cells, like a REPL
-- The last bare expression in a cell is shown automatically, and
-  `console.log`/`warn`/`error` are captured as cell output
+- `console.log`/`info`/`warn`/`error` are the only way a cell writes to
+  the screen — no separate auto-echoed "last expression" output
 - `await input('prompt')` pauses a cell and asks the student for a value
 - Add, delete and reorder cells
 - Restart kernel button recovers from infinite loops
@@ -63,6 +63,21 @@ is bundled — no CDN or internet connection is required at runtime.
 - Cell code runs with the same privileges as any other script in a Web
   Worker (it can `fetch()`, use timers, etc.) — there is no sandboxing
   beyond what the worker itself provides, so don't run untrusted notebooks
+
+## Changelog
+
+### 0.1.2
+
+- Fixed a syntax error ("Unexpected token 'for'", or similar) thrown when a
+  `//` comment sat directly above a top-level statement with no separating
+  semicolon (e.g. a comment above a `for` loop). The cell transformer used to
+  test for statement keywords without skipping leading comments, so the
+  comment+statement pair was wrongly treated as a bare expression and wrapped
+  in parentheses — which isn't valid for a `for`/`if`/`while`/etc. statement
+- Removed the auto-echoed "last expression" result display. `console.log`
+  (and `console.info`/`warn`/`error`) is now the only way a cell produces
+  output on screen, matching how the rest of the app's teaching materials
+  describe cell output
 
 ## License
 

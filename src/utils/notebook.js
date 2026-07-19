@@ -16,7 +16,6 @@
  * App output shapes:
  *   { kind: 'stream', name: 'stdout'|'stderr', text }
  *   { kind: 'image',  b64 }                       - PNG, base64
- *   { kind: 'result', text }                      - repr of last expression
  *   { kind: 'error',  text }                      - traceback / message
  */
 
@@ -77,13 +76,6 @@ function toNbOutput(out) {
       return {
         output_type: 'display_data',
         data: { 'image/png': out.b64 },
-        metadata: {},
-      };
-    case 'result':
-      return {
-        output_type: 'execute_result',
-        execution_count: null,
-        data: { 'text/plain': splitSource(out.text) },
         metadata: {},
       };
     case 'error':

@@ -13,7 +13,7 @@
  *   { type: 'ready' }                                   - engine ready
  *   { type: 'stream', id, name, text }                  - console output chunk
  *   { type: 'input-request', id, reqId, prompt }        - cell called input()
- *   { type: 'done', id, result, images, error }         - cell finished
+ *   { type: 'done', id, images, error }                 - cell finished
  *
  * Licensed under CC BY-NC-SA 4.0.
  */
@@ -34,9 +34,6 @@ function requestInput(prompt) {
     self.postMessage({ type: 'input-request', id: currentRunId, reqId, prompt: prompt || '' });
   });
 }
-
-const STATEMENT_KEYWORDS =
-  /^(if|else|for|while|do|switch|try|catch|finally|function|class|var|let|const|return|throw|import|export|debugger|break|continue|async\s+function)\b/;
 
 /**
  * Split top-level comma-separated declarators, respecting nested
@@ -220,18 +217,37 @@ function findTopLevelBoundaries(code) {
 }
 
 /**
- * Transform cell source so that:
- *  - top-level `var`/`let`/`const` bindings persist across cells (assigned
- *    onto globalThis instead of a scope that's discarded when the cell ends)
- *  - top-level `function`/`class` declarations are also exposed on globalThis
- *  - if the final top-level statement is a bare expression, its value is
- *    captured for display (mirroring a REPL's auto-echoed result)
+ * Skip leading whitespace and comments, returning the index of the first
+ * real token. Used so keyword/declaration checks aren't fooled by a
+ * comment sitting in front of a statement.
+ * @param {string} text
+ * @returns {number} index into `text`.
+ */
+function skipLeadingTrivia(text) {
+  let i = 0;
+  const n = text.length;
+  for (;;) {
+    while (i < n && /\s/.test(text[i])) i++;
+    if (text[i] === '/' && text[i + 1] === '/') {
+      const end = text.indexOf('\n', i);
+      i = end === -1 ? n : end;
+    } else if (text[i] === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? n : end + 2;
+    } else break;
+  }
+  return i;
+}
+
+/**
+ * Transform cell source so that top-level `var`/`let`/`const` bindings
+ * persist across cells (assigned onto globalThis instead of a scope that's
+ * discarded when the cell ends), and top-level `function`/`class`
+ * declarations are also exposed on globalThis.
  * This is a lightweight, regex/scan-based rewrite (not a real parser) and
- * has known gaps: destructuring declarations don't persist, and statements
- * that rely on automatic semicolon insertion (other than after a block)
- * rather than an explicit `;` are only inspected as one combined chunk.
+ * has a known gap: destructuring declarations don't persist.
  * @param {string} code Cell source.
- * @returns {{ transformed: string, hasResult: boolean }}
+ * @returns {{ transformed: string }}
  */
 function transformCell(code) {
   const boundaries = findTopLevelBoundaries(code);
@@ -248,13 +264,7 @@ function transformCell(code) {
   }
   segments.push({ start: cursor, end: code.length, semi: false });
 
-  let lastNonEmpty = -1;
-  for (let i = segments.length - 1; i >= 0; i--) {
-    if (code.slice(segments[i].start, segments[i].end).trim()) { lastNonEmpty = i; break; }
-  }
-
   let out = '';
-  let hasResult = false;
   for (let i = 0; i < segments.length; i++) {
     const { start, end, semi } = segments[i];
     const raw = code.slice(start, end);
@@ -262,27 +272,25 @@ function transformCell(code) {
     let piece = raw;
 
     if (trimmed) {
-      const declMatch = trimmed.match(/^(var|let|const)\s+([\s\S]+)$/);
-      const fnMatch = trimmed.match(/^(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)/);
-      const classMatch = trimmed.match(/^class\s+([A-Za-z_$][\w$]*)/);
+      const body = trimmed.slice(skipLeadingTrivia(trimmed));
+      const declMatch = body.match(/^(var|let|const)\s+([\s\S]+)$/);
+      const fnMatch = body.match(/^(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)/);
+      const classMatch = body.match(/^class\s+([A-Za-z_$][\w$]*)/);
 
       if (declMatch) {
         const rewritten = rewriteDeclaration(declMatch[2]);
-        if (rewritten !== null) piece = raw.replace(trimmed, rewritten);
+        if (rewritten !== null) piece = raw.replace(body, rewritten);
       } else if (fnMatch) {
         piece = raw + `\nglobalThis.${fnMatch[1]} = ${fnMatch[1]};`;
       } else if (classMatch) {
         piece = raw + `\nglobalThis.${classMatch[1]} = ${classMatch[1]};`;
-      } else if (i === lastNonEmpty && !STATEMENT_KEYWORDS.test(trimmed) && !trimmed.startsWith('{')) {
-        piece = raw.replace(trimmed, `globalThis.__dj_last = (${trimmed})`);
-        hasResult = true;
       }
     }
 
     out += piece + (semi ? ';' : '');
   }
 
-  return { transformed: out, hasResult };
+  return { transformed: out };
 }
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -309,19 +317,13 @@ async function run(id, code) {
   console.warn = (...args) => send('stderr', stringify(args));
   console.error = (...args) => send('stderr', stringify(args));
 
-  let result = null;
   let error = null;
   const images = [];
 
-  delete globalThis.__dj_last;
   try {
-    const { transformed, hasResult } = transformCell(code);
+    const { transformed } = transformCell(code);
     const runner = new AsyncFunction(transformed);
     await runner();
-    if (hasResult && Object.prototype.hasOwnProperty.call(globalThis, '__dj_last')) {
-      const value = globalThis.__dj_last;
-      if (value !== undefined) result = typeof value === 'string' ? value : safeInspect(value);
-    }
   } catch (err) {
     error = err && err.stack ? String(err.stack) : String(err && err.message || err);
   } finally {
@@ -331,7 +333,7 @@ async function run(id, code) {
     console.error = realConsole.error;
   }
 
-  self.postMessage({ type: 'done', id, result, images, error });
+  self.postMessage({ type: 'done', id, images, error });
 }
 
 /** Best-effort stringification for console/result values that aren't plain strings. */

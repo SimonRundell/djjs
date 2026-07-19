@@ -61,12 +61,6 @@ export default function OutputArea({ outputs, pendingInput }) {
                 alt="Cell plot output"
               />
             );
-          case 'result':
-            return (
-              <pre key={i} className="output-result">
-                {out.text}
-              </pre>
-            );
           case 'error':
             return (
               <pre key={i} className="output-error">
